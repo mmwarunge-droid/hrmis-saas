@@ -22,6 +22,10 @@ export default function GoalForm({
   selfEmployee = null,
 }) {
   const [form, setForm] = useState(() => ({
+    measurement_type: 'quantitative',
+    direction: 'higher',
+    baseline: '',
+    measurement_method: '',
     title: '',
     description: '',
     owner_type: 'employee',
@@ -50,8 +54,9 @@ export default function GoalForm({
       employee_id: form.owner_type === 'employee' ? form.employee_id : null,
       department_id: form.owner_type === 'department' ? form.department_id : null,
       description: form.description || null,
-      target_value: Number(form.target_value),
-      current_value: Number(form.current_value || 0),
+      target_value: form.measurement_type === 'qualitative' ? null : Number(form.target_value),
+      current_value: form.measurement_type === 'qualitative' ? null : Number(form.current_value || 0),
+      baseline: form.baseline === '' ? null : Number(form.baseline),
     };
     return onSubmit(payload);
   };
@@ -126,11 +131,17 @@ export default function GoalForm({
         />
       </label>
 
+      <div className="grid gap-4 md:grid-cols-2">
+        <Select label="Measurement type" value={form.measurement_type} onChange={(event) => update('measurement_type', event.target.value)}><option value="quantitative">Quantitative</option><option value="qualitative">Qualitative</option></Select>
+        <Select label="Direction" value={form.direction} onChange={(event) => update('direction', event.target.value)} disabled={form.measurement_type === 'qualitative'}><option value="higher">Higher is better</option><option value="lower">Lower is better</option></Select>
+        <Input label="Baseline" type="number" step="0.01" value={form.baseline} onChange={(event) => update('baseline', event.target.value)} required={form.direction === 'lower' && form.measurement_type !== 'qualitative'} disabled={form.measurement_type === 'qualitative'} />
+        <Input label="Measurement method" value={form.measurement_method} onChange={(event) => update('measurement_method', event.target.value)} />
+      </div>
       <div className="grid gap-4 md:grid-cols-3">
         <Input
           label="Target"
           type="number"
-          min="0.01"
+          disabled={form.measurement_type === 'qualitative'}
           step="0.01"
           value={form.target_value}
           onChange={(event) => update('target_value', event.target.value)}
@@ -138,6 +149,7 @@ export default function GoalForm({
         />
         <Input
           label="Current value"
+          disabled={form.measurement_type === 'qualitative'}
           type="number"
           min="0"
           step="0.01"

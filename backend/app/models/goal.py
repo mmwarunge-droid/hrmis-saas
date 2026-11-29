@@ -31,12 +31,16 @@ class Goal(db.Model, TenantMixin, TimestampMixin, ReprMixin):
     )
     status = db.Column(db.String(30), nullable=False, default='active', index=True)
     health = db.Column(db.String(30), nullable=False, default='on_track', index=True)
-    target_value = db.Column(db.Numeric(14, 2), nullable=False, default=Decimal('100'))
-    current_value = db.Column(db.Numeric(14, 2), nullable=False, default=Decimal('0'))
+    measurement_type = db.Column(db.String(20), nullable=False, default='quantitative', server_default='quantitative')
+    direction = db.Column(db.String(10), nullable=False, default='higher', server_default='higher')
+    baseline = db.Column(db.Numeric(14, 2))
+    measurement_method = db.Column(db.Text)
+    target_value = db.Column(db.Numeric(14, 2).evaluates_none(), nullable=True, default=Decimal('100'))
+    current_value = db.Column(db.Numeric(14, 2).evaluates_none(), nullable=True, default=Decimal('0'))
     unit = db.Column(db.String(40), nullable=False, default='%')
     start_date = db.Column(db.Date, nullable=False)
     due_date = db.Column(db.Date, nullable=False, index=True)
-    progress_percent = db.Column(db.Numeric(5, 2), nullable=False, default=Decimal('0'))
+    progress_percent = db.Column(db.Numeric(5, 2).evaluates_none(), nullable=True, default=Decimal('0'))
     weight = db.Column(db.Numeric(5, 2), nullable=False, default=Decimal('100'))
     last_check_in_at = db.Column(db.DateTime, nullable=True)
 
@@ -51,6 +55,7 @@ class Goal(db.Model, TenantMixin, TimestampMixin, ReprMixin):
     )
 
     __table_args__ = (
+        db.UniqueConstraint('tenant_id', 'id', name='uq_goal_tenant_id'),
         db.CheckConstraint(
             "owner_type IN ('organization','department','employee')",
             name='ck_goals_owner_type',
@@ -64,7 +69,7 @@ class Goal(db.Model, TenantMixin, TimestampMixin, ReprMixin):
             name='ck_goals_health',
         ),
         db.CheckConstraint(
-            'target_value > 0',
+            "(measurement_type = 'qualitative' AND target_value IS NULL AND current_value IS NULL AND progress_percent IS NULL) OR (measurement_type = 'quantitative' AND target_value IS NOT NULL AND current_value IS NOT NULL AND progress_percent IS NOT NULL AND ((direction = 'higher' AND target_value > COALESCE(baseline,0)) OR (direction = 'lower' AND baseline IS NOT NULL AND baseline > target_value)))",
             name='ck_goals_target_positive',
         ),
         db.CheckConstraint(
@@ -102,12 +107,16 @@ class Goal(db.Model, TenantMixin, TimestampMixin, ReprMixin):
             'created_by_name': self.created_by.full_name if self.created_by else None,
             'status': self.status,
             'health': self.health,
-            'target_value': float(self.target_value or 0),
-            'current_value': float(self.current_value or 0),
+            'measurement_type': self.measurement_type,
+            'direction': self.direction,
+            'baseline': float(self.baseline) if self.baseline is not None else None,
+            'measurement_method': self.measurement_method,
+            'target_value': float(self.target_value) if self.target_value is not None else None,
+            'current_value': float(self.current_value) if self.current_value is not None else None,
             'unit': self.unit,
             'start_date': self.start_date.isoformat() if self.start_date else None,
             'due_date': self.due_date.isoformat() if self.due_date else None,
-            'progress_percent': float(self.progress_percent or 0),
+            'progress_percent': float(self.progress_percent) if self.progress_percent is not None else None,
             'weight': float(self.weight or 0),
             'last_check_in_at': (
                 self.last_check_in_at.isoformat()
@@ -138,8 +147,8 @@ class GoalCheckIn(db.Model, TenantMixin, TimestampMixin, ReprMixin):
         nullable=True,
         index=True,
     )
-    current_value = db.Column(db.Numeric(14, 2), nullable=False)
-    progress_percent = db.Column(db.Numeric(5, 2), nullable=False)
+    current_value = db.Column(db.Numeric(14, 2).evaluates_none(), nullable=True)
+    progress_percent = db.Column(db.Numeric(5, 2).evaluates_none(), nullable=True)
     health = db.Column(db.String(30), nullable=False)
     note = db.Column(db.Text)
 
@@ -163,8 +172,8 @@ class GoalCheckIn(db.Model, TenantMixin, TimestampMixin, ReprMixin):
             'goal_id': str(self.goal_id),
             'actor_user_id': str(self.actor_user_id) if self.actor_user_id else None,
             'actor_name': self.actor.full_name if self.actor else 'System',
-            'current_value': float(self.current_value or 0),
-            'progress_percent': float(self.progress_percent or 0),
+            'current_value': float(self.current_value) if self.current_value is not None else None,
+            'progress_percent': float(self.progress_percent) if self.progress_percent is not None else None,
             'health': self.health,
             'note': self.note,
             'created_at': self.created_at.isoformat() if self.created_at else None,

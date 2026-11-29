@@ -64,3 +64,11 @@ __all__ = [
 from app.models.signature_template import SignatureTemplate
 
 from app.models.form_draft import FormDraft
+
+from app.models.performance import (
+    PerformanceTemplate, PerformanceTemplateVersion, PerformanceReviewCycle,
+    PerformanceAssignment, PerformanceResponse, PerformanceGoalSnapshot,
+    PerformanceNotificationDelivery,
+)
+
+__all__ += ['PerformanceTemplate', 'PerformanceTemplateVersion', 'PerformanceReviewCycle', 'PerformanceAssignment', 'PerformanceResponse', 'PerformanceGoalSnapshot', 'PerformanceNotificationDelivery']

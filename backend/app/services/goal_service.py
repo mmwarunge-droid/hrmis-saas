@@ -7,6 +7,7 @@ from app.extensions import db
 from app.models import Department, Employee, Goal, GoalCheckIn
 from app.models.base import utcnow
 from app.services.audit_service import log_event
+from app.services.goal_measurement import calculate, goal_progress
 from app.services.notification_service import create_notification
 from app.utils.decorators import tenant_query
 
@@ -31,6 +32,8 @@ def inferred_health(goal, *, today=None):
     progress = Decimal(str(goal.progress_percent or 0))
     if goal.status == 'completed' or progress >= 100:
         return 'completed'
+    if goal.measurement_type == 'qualitative':
+        return 'off_track' if goal.due_date < today else 'on_track'
     if goal.due_date < today:
         return 'off_track'
     days_remaining = (goal.due_date - today).days
@@ -173,7 +176,9 @@ def create_goal(payload, tenant_id, actor):
     employee, _department = _validate_owner(payload, tenant_id)
     current_value = payload.get('current_value', Decimal('0'))
     target_value = payload['target_value']
-    progress = progress_percent(current_value, target_value)
+    if payload.get('measurement_type') == 'qualitative':
+        current_value = None
+    progress = calculate(current_value, target_value, payload.get('measurement_type', 'quantitative'), payload.get('direction', 'higher'), payload.get('baseline'))
     goal = Goal(
         tenant_id=tenant_id,
         created_by_user_id=actor.id,
@@ -182,7 +187,7 @@ def create_goal(payload, tenant_id, actor):
         **{key: value for key, value in payload.items() if key != 'current_value'},
     )
     goal.health = inferred_health(goal)
-    if progress >= 100:
+    if progress is not None and progress >= 100:
         goal.status = 'completed'
         goal.health = 'completed'
     db.session.add(goal)
@@ -221,11 +226,10 @@ def update_goal(goal, payload, actor):
         setattr(goal, field, value)
     if goal.due_date < goal.start_date:
         raise ValueError('Due date must be on or after start date')
-    goal.progress_percent = progress_percent(
-        goal.current_value,
-        goal.target_value,
-    )
-    if goal.status == 'completed' or goal.progress_percent >= 100:
+    if goal.measurement_type == 'qualitative':
+        goal.current_value = None
+    goal.progress_percent = goal_progress(goal)
+    if goal.status == 'completed' or (goal.progress_percent is not None and goal.progress_percent >= 100):
         goal.status = 'completed'
         goal.health = 'completed'
     elif 'health' not in payload:
@@ -260,11 +264,11 @@ def add_check_in(goal, payload, actor):
         raise PermissionError('You cannot record progress for this goal')
 
     current_value = payload['current_value']
-    progress = progress_percent(current_value, goal.target_value)
+    progress = calculate(current_value, goal.target_value, goal.measurement_type, goal.direction, goal.baseline)
     goal.current_value = current_value
     goal.progress_percent = progress
     goal.last_check_in_at = utcnow()
-    if progress >= 100:
+    if progress is not None and progress >= 100:
         goal.status = 'completed'
         goal.health = 'completed'
     else:
@@ -287,7 +291,7 @@ def add_check_in(goal, payload, actor):
             tenant_id=goal.tenant_id,
             user_id=goal.created_by_user_id,
             title=f'Goal progress updated: {goal.title}',
-            body=f'Progress is now {float(progress):.0f}%.',
+            body=f'Progress is now {float(progress):.0f}%.' if progress is not None else 'Qualitative progress updated.',
             notification_type='goal',
             action_url='/goals',
             metadata={'goal_id': str(goal.id)},
@@ -298,7 +302,7 @@ def add_check_in(goal, payload, actor):
         goal.id,
         tenant_id=goal.tenant_id,
         metadata={
-            'progress_percent': float(progress),
+            'progress_percent': float(progress) if progress is not None else None,
             'health': goal.health,
         },
     )
@@ -323,7 +327,7 @@ def goal_summary(user):
         'off_track': active.filter(Goal.health == 'off_track').count(),
         'overdue': active.filter(
             Goal.due_date < today,
-            Goal.progress_percent < 100,
+            or_(Goal.progress_percent < 100, Goal.progress_percent.is_(None)),
         ).count(),
         'completed': query.filter(Goal.status == 'completed').count(),
         'due_soon': active.filter(

@@ -76,6 +76,16 @@ def register_commands(app: Flask) -> None:
 
         click.echo(json.dumps(result, sort_keys=True))
 
+    @app.cli.command('performance-reminders')
+    @click.option('--limit', default=100, type=click.IntRange(1, 500))
+    def performance_reminders(limit):
+        """Dispatch due in-app reminders; no production schedule is connected."""
+        from app.services.performance_reminders import dispatch_performance_reminders
+        result = dispatch_performance_reminders(limit=limit)
+        click.echo(json.dumps(result, sort_keys=True))
+        if result['failed']:
+            raise click.ClickException('Some reminder deliveries failed; retry state retained')
+
     @app.cli.command('signature-expiries')
     def signature_expiries() -> None:
         """Expire overdue internal document-signing workflows."""

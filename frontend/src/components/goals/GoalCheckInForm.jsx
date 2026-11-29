@@ -1,3 +1,4 @@
+import GoalProgress from './GoalProgress';
 import Form from '../forms/Form.jsx';
 import { useState } from 'react';
 import Button from '../ui/Button.jsx';
@@ -12,7 +13,7 @@ export default function GoalCheckInForm({ goal, onSubmit, loading = false }) {
   const submit = (event) => {
     event.preventDefault();
     return onSubmit({
-      current_value: Number(currentValue),
+      current_value: goal.measurement_type === 'qualitative' ? null : Number(currentValue),
       health,
       note: note || null,
     });
@@ -23,12 +24,10 @@ export default function GoalCheckInForm({ goal, onSubmit, loading = false }) {
       <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-blue-700">Current goal</p>
         <p className="mt-1 font-bold text-slate-950">{goal.title}</p>
-        <p className="mt-1 text-sm text-slate-600">
-          {goal.current_value} of {goal.target_value} {goal.unit} · {Math.round(goal.progress_percent)}%
-        </p>
+        <GoalProgress goal={goal} />
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <Input
+        {goal.measurement_type !== 'qualitative' && <Input
           label={`Current value (${goal.unit})`}
           type="number"
           min="0"
@@ -36,7 +35,7 @@ export default function GoalCheckInForm({ goal, onSubmit, loading = false }) {
           value={currentValue}
           onChange={(event) => setCurrentValue(event.target.value)}
           required
-        />
+        />}
         <Select
           label="Health"
           value={health}

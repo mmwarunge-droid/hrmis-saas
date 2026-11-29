@@ -1,3 +1,4 @@
+import AssessmentPanel from '../components/performance/AssessmentPanel';
 import {
   useCallback,
   useEffect,
@@ -176,6 +177,7 @@ export default function Tasks() {
 
   return (
     <div className="space-y-6">
+      <AssessmentPanel taskOnly />
       <PageHeader
         eyebrow="Action center"
         title="My tasks"

@@ -1,3 +1,5 @@
+import GoalProgress, { goalProgressLabel } from '../components/goals/GoalProgress';
+import AssessmentPanel from '../components/performance/AssessmentPanel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Briefcase,
@@ -97,6 +99,7 @@ export default function EmployeeDetails() {
   const canReadLeave = hasPermission('leave:create');
   const canReadAttendance = hasPermission('attendance:read');
   const canReadGoals = hasPermission('goal:read');
+  const [performanceTab, setPerformanceTab] = useState('goals');
   const activeTab = searchParams.get('tab') || 'personal';
 
   const load = useCallback(async () => {
@@ -172,7 +175,7 @@ export default function EmployeeDetails() {
       type: 'goal',
       date: item.last_check_in_at || item.updated_at || item.created_at,
       title: `Goal progress: ${item.title}`,
-      detail: `${Math.round(item.progress_percent)}% complete · ${String(item.health).replaceAll('_', ' ')}`,
+      detail: `${goalProgressLabel(item)} · ${String(item.health).replaceAll('_', ' ')}`,
       status: item.health,
     })),
     ...attendance.map((item) => ({
@@ -339,7 +342,7 @@ export default function EmployeeDetails() {
 
   const goalColumns = [
     { key: 'title', label: 'Goal', sortable: true, render: (row) => <div><p className="font-semibold text-slate-900">{row.title}</p><p className="text-xs capitalize text-slate-500">{row.owner_type} goal</p></div> },
-    { key: 'progress_percent', label: 'Progress', sortable: true, render: (row) => <div className="min-w-36"><div className="flex justify-between text-xs"><span className="font-semibold text-slate-700">{Math.round(row.progress_percent)}%</span><span className="text-slate-500">{row.current_value}/{row.target_value} {row.unit}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600" style={{ width: `${Math.min(100, Math.max(0, row.progress_percent))}%` }} /></div></div> },
+    { key: 'progress_percent', label: 'Progress', sortable: true, render: (row) => <GoalProgress goal={row} /> },
     { key: 'health', label: 'Health', sortable: true, render: (row) => <Badge tone={row.health === 'on_track' || row.health === 'completed' ? 'green' : row.health === 'at_risk' ? 'amber' : 'red'}>{row.health.replaceAll('_', ' ')}</Badge> },
     { key: 'due_date', label: 'Due', sortable: true, render: (row) => formatDate(row.due_date) },
   ];
@@ -515,11 +518,14 @@ export default function EmployeeDetails() {
 
           {activeTab === 'performance' && (
             <Card>
+              <div className="mb-5 flex gap-3"><Button variant={performanceTab === 'goals' ? 'primary' : 'secondary'} onClick={() => setPerformanceTab('goals')}>Goals</Button><Button variant={performanceTab === 'assessments' ? 'primary' : 'secondary'} onClick={() => setPerformanceTab('assessments')}>Assessments</Button></div>
+              {performanceTab === 'assessments' ? <AssessmentPanel employeeId={id} /> : <>
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div><p className="text-[11px] font-bold uppercase tracking-[0.13em] text-blue-700">Performance</p><h2 className="mt-1 text-lg font-bold text-slate-950">Goals & KPI progress</h2><p className="mt-1 text-sm text-slate-500">Measurable outcomes assigned directly to this employee.</p></div>
                 <Link to="/goals"><Button variant="secondary" size="sm"><Target size={15} /> Open goals</Button></Link>
               </div>
               <div className="mt-5">{canReadGoals ? <Table columns={goalColumns} rows={goals} pageSize={10} empty="No goals are assigned to this employee." /> : <EmptyState title="Performance access is restricted" description="Your current role cannot view this employee’s goals." icon={Target} />}</div>
+            </>}
             </Card>
           )}
 
