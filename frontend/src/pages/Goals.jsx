@@ -1,3 +1,4 @@
+import GoalProgress from '../components/goals/GoalProgress';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -199,20 +200,7 @@ export default function Goals() {
       key: 'progress',
       label: 'Progress',
       sortable: true,
-      render: (goal) => (
-        <div className="min-w-[150px]">
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="font-semibold text-slate-700">{Math.round(goal.progress_percent)}%</span>
-            <span className="text-slate-500">{goal.current_value}/{goal.target_value} {goal.unit}</span>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-blue-600 transition-all"
-              style={{ width: `${Math.min(100, Math.max(0, goal.progress_percent))}%` }}
-            />
-          </div>
-        </div>
-      ),
+      render: (goal) => <GoalProgress goal={goal} />,
     },
     {
       key: 'health',

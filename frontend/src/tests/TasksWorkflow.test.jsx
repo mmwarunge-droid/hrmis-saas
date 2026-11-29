@@ -1,3 +1,5 @@
+vi.mock('../hooks/useAuth', () => ({ default: () => ({ user: { id: 'test-user', permissions: [] } }) }));
+vi.mock('../hooks/useTenant', () => ({ default: () => ({ tenantId: 'test-tenant' }) }));
 import {
   fireEvent,
   render,

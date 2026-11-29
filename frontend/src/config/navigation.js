@@ -47,6 +47,7 @@ export const navigationGroups = [
   {
     label: 'Performance',
     links: [
+      { to: '/performance', label: 'Assessments', icon: Target, permissionAny: ['performance:self', 'performance:review', 'performance:admin', 'performance:read_all'], keywords: 'reviews self assessment manager feedback' },
       { to: '/goals', label: 'Goals & KPIs', icon: Target, permission: 'goal:read', keywords: 'performance objectives targets kpi check ins' },
     ],
   },

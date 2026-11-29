@@ -1,0 +1,13 @@
+import { useId } from 'react';
+export default function QuestionInput({ question: q, value, onChange, readOnly = false }) {
+  const id = useId();
+  const label = `${q.label}${q.required ? ' (required)' : ''}`;
+  const classes = 'mt-2 w-full min-w-0 rounded-lg border border-slate-300 bg-white p-2 text-sm';
+  if (readOnly) return <div className="min-w-0 break-words"><p className="font-semibold">{label}</p><p className="mt-2 whitespace-pre-wrap">{value === undefined || value === null || value === '' ? 'Not answered' : Array.isArray(value) ? value.join(', ') : typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value)}</p></div>;
+  if (q.type === 'multiple_choice') return <fieldset className="min-w-0"><legend className="font-semibold">{label}</legend><p className="text-sm text-slate-600">{q.description}</p>{q.options.map((option) => <label key={option} className="mt-2 flex items-start gap-2 break-words"><input type="checkbox" checked={(value || []).includes(option)} onChange={(e) => onChange(e.target.checked ? [...(value || []), option] : (value || []).filter((v) => v !== option))} />{option}</label>)}</fieldset>;
+  return <div className="min-w-0"><label htmlFor={id} className="block break-words font-semibold">{label}</label><p id={`${id}-help`} className="break-words text-sm text-slate-600">{q.description}{q.scale_description ? ` ${q.scale_description}` : ''}</p>
+    {q.type === 'long_text' ? <textarea id={id} aria-describedby={`${id}-help`} className={classes} rows={4} maxLength={10000} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+      : ['single_choice', 'yes_no', 'rating'].includes(q.type) ? <select id={id} aria-describedby={`${id}-help`} className={classes} value={value === undefined || value === null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : q.type === 'yes_no' ? e.target.value === 'true' : q.type === 'rating' ? Number(e.target.value) : e.target.value)}><option value="">Select an answer</option>{(q.type === 'yes_no' ? ['true', 'false'] : q.type === 'rating' ? Array.from({ length: q.max - q.min + 1 }, (_, i) => q.min + i) : q.options).map((o) => <option key={o} value={String(o)}>{q.type === 'yes_no' ? o === 'true' ? 'Yes' : 'No' : o}</option>)}</select>
+        : <input id={id} aria-describedby={`${id}-help`} className={classes} type={q.type === 'numeric' ? 'number' : 'text'} min={q.min ?? undefined} max={q.max ?? undefined} step="any" maxLength={500} value={value ?? ''} onChange={(e) => onChange(q.type === 'numeric' ? e.target.value === '' ? null : Number(e.target.value) : e.target.value)} />}
+  </div>;
+}

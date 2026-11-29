@@ -17,7 +17,10 @@ def register_blueprints(app):
     from app.routes.tenant_routes import tenant_bp
     from app.routes.user_routes import user_bp
 
+    from app.routes.performance_routes import performance_bp
+
     blueprints = [
+        performance_bp,
         form_draft_bp,
         auth_bp,
         tenant_bp,

@@ -35,6 +35,15 @@ PERMISSIONS = {
     'security:mfa_reset': 'Reset another user MFA enrollment',
 }
 
+PERMISSIONS.update({f'performance:{action}': description for action, description in {
+    'self': 'Complete own performance assessments',
+    'review': 'Review assigned performance assessments',
+    'admin': 'Author and administer performance cycles',
+    'read_all': 'Read tenant completion metadata and completed assessments',
+    'reassign': 'Reassign performance reviewers',
+    'reopen': 'Reopen performance assessments',
+}.items()})
+
 TENANT_ASSIGNABLE_ROLES = {'MANAGER', 'EMPLOYEE'}
 
 ROLE_PERMISSIONS = {
@@ -132,6 +141,16 @@ ROLE_PERMISSIONS = {
         'goal:checkin',
     ],
 }
+
+
+for _role, _actions in {
+    'ORGANIZATION_OWNER': ['self', 'admin', 'read_all', 'reassign', 'reopen'],
+    'CLIENT_ADMIN': ['self', 'admin', 'read_all', 'reassign', 'reopen'],
+    'HR_CONSULTANT': ['self', 'read_all'],
+    'MANAGER': ['self', 'review'],
+    'EMPLOYEE': ['self'],
+}.items():
+    ROLE_PERMISSIONS[_role].extend(f'performance:{action}' for action in _actions)
 
 
 def validate_role_assignment(actor, roles, tenant_id):

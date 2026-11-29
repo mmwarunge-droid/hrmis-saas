@@ -10,8 +10,12 @@ class GoalCreateSchema(Schema):
     )
     employee_id = fields.UUID(required=False, allow_none=True)
     department_id = fields.UUID(required=False, allow_none=True)
-    target_value = fields.Decimal(required=True, as_string=False, places=2)
-    current_value = fields.Decimal(required=False, as_string=False, places=2)
+    measurement_type = fields.Str(validate=validate.OneOf(['quantitative', 'qualitative']))
+    direction = fields.Str(validate=validate.OneOf(['higher', 'lower']))
+    baseline = fields.Decimal(allow_none=True, places=2)
+    measurement_method = fields.Str(allow_none=True, validate=validate.Length(max=4000))
+    target_value = fields.Decimal(required=True, allow_none=True, as_string=False, places=2)
+    current_value = fields.Decimal(required=False, allow_none=True, as_string=False, places=2)
     unit = fields.Str(required=True, validate=validate.Length(min=1, max=40))
     start_date = fields.Date(required=True)
     due_date = fields.Date(required=True)
@@ -42,7 +46,11 @@ class GoalCreateSchema(Schema):
 class GoalUpdateSchema(Schema):
     title = fields.Str(required=False, validate=validate.Length(min=2, max=200))
     description = fields.Str(required=False, allow_none=True)
-    target_value = fields.Decimal(required=False, as_string=False, places=2)
+    measurement_type = fields.Str(validate=validate.OneOf(['quantitative', 'qualitative']))
+    direction = fields.Str(validate=validate.OneOf(['higher', 'lower']))
+    baseline = fields.Decimal(allow_none=True, places=2)
+    measurement_method = fields.Str(allow_none=True, validate=validate.Length(max=4000))
+    target_value = fields.Decimal(required=False, allow_none=True, as_string=False, places=2)
     unit = fields.Str(required=False, validate=validate.Length(min=1, max=40))
     start_date = fields.Date(required=False)
     due_date = fields.Date(required=False)
@@ -58,7 +66,7 @@ class GoalUpdateSchema(Schema):
 
 
 class GoalCheckInSchema(Schema):
-    current_value = fields.Decimal(required=True, as_string=False, places=2)
+    current_value = fields.Decimal(required=True, allow_none=True, as_string=False, places=2)
     health = fields.Str(
         required=False,
         validate=validate.OneOf(['on_track', 'at_risk', 'off_track']),

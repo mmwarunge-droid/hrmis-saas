@@ -62,3 +62,38 @@ jobs:
           app/tests/test_account_token_postgres_concurrency.py
           app/tests/test_email_uniqueness_postgres_concurrency.py
           -vv
+
+  performance-postgres:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        postgres: ['16', '18']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: performance_gate
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      FLASK_SKIP_DOTENV: '1'
+      PERFORMANCE_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/performance_gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Verify populated upgrades, guarded downgrades and concurrency
+        run: pytest app/tests/test_performance_postgres.py -o addopts='' -v

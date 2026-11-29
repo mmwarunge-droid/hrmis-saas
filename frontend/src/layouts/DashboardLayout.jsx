@@ -24,6 +24,7 @@ const TENANT_SCOPED_ROUTES = [
   '/tasks',
   '/onboarding',
   '/goals',
+  '/performance',
 ];
 
 function isTenantScopedRoute(pathname) {
