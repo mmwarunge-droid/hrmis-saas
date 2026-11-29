@@ -1,5 +1,3 @@
-import GoalProgress, { goalProgressLabel } from '../components/goals/GoalProgress';
-import AssessmentPanel from '../components/performance/AssessmentPanel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Briefcase,
@@ -39,6 +37,8 @@ import Skeleton from '../components/ui/Skeleton.jsx';
 import Table from '../components/ui/Table.jsx';
 import Tabs from '../components/ui/Tabs.jsx';
 import usePermissions from '../hooks/usePermissions.js';
+import GoalProgress, { goalProgressLabel } from '../components/goals/GoalProgress';
+import AssessmentPanel from '../components/performance/AssessmentPanel';
 
 function formatDate(value, fallback = 'Not set') {
   if (!value) return fallback;

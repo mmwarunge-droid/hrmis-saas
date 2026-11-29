@@ -78,6 +78,7 @@ test('real Flask/PostgreSQL administrator, employee, manager and HR review with 
   await employee.page.goto('/tasks');
   await employee.page.getByRole('link', { name: new RegExp(cycleName) }).click();
   const assignment = (await (await api(employee.context, '/performance/assignments')).json()).data.items.find((a) => a.name === cycleName);
+  await expect(employee.page.getByText('Automated deadline reminders are unavailable.', { exact: false })).toBeVisible();
   await employee.page.getByLabel('Describe your achievement (required)').fill('Delivered the synthetic performance project.');
   await employee.page.getByRole('button', { name: 'Save & Finish Later' }).click();
   await employee.page.reload();
@@ -114,6 +115,14 @@ test('real Flask/PostgreSQL administrator, employee, manager and HR review with 
   const desktopAxe = await new AxeBuilder({ page: hr.page }).analyze();
   expect(desktopAxe.violations.filter((v) => ['serious', 'critical'].includes(v.impact))).toEqual([]);
   await hr.page.screenshot({ path: '/tmp/hrmis-performance-desktop.png', fullPage: true });
+  for (const endpoint of ['/employees', `/employees/${fixture.employees.employee}`, '/employees/org-chart', '/employees/org-chart?format=flat']) {
+    const response = await api(admin.context, endpoint);
+    expect(response.status()).toBe(200);
+    const content = await response.text();
+    expect(content).not.toContain('Delivered the synthetic performance project.');
+    expect(content).not.toContain('Reviewed and confirmed synthetic results.');
+    expect(content).not.toContain('goal_outcomes');
+  }
   const outsider = await login(browser, 'outsider');
   expect((await api(outsider.context, `/performance/assignments/${assignment.id}`)).status()).toBe(404);
   expect((await api(employee.context, `/performance/assignments/${assignment.id}/manager/submit`, 'POST', { revision: 1, answers: {} })).status()).toBe(404);

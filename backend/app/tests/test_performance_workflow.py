@@ -266,3 +266,21 @@ def test_reassignment_preserves_future_opening_notice(review):
     db.session.commit()
     assert dispatch_performance_reminders(now=opening + timedelta(seconds=1))['sent'] == 1
     assert dispatch_performance_reminders(now=opening + timedelta(seconds=1))['sent'] == 0
+
+
+def test_employee_and_org_chart_apis_never_serialize_assessment_answers(review, client):
+    users, assignment, cycle, _ = activate(review)
+    marker = 'PRIVATE-ASSESSMENT-RESPONSE-SENTINEL'
+    service.save_response(users['EMPLOYEE'], cycle.tenant_id, assignment.id, 'employee',
+        dict(revision=1, answers={'achievement': marker}), True)
+    db.session.commit()
+    login = client.post('/api/auth/login', json={'email': users['CLIENT_ADMIN'].email, 'password': 'StrongPass123!'})
+    assert login.status_code == 200
+    for path in ['/api/employees', f'/api/employees/{assignment.employee_id}',
+                 '/api/employees/org-chart', '/api/employees/org-chart?format=flat']:
+        response = client.get(path)
+        assert response.status_code == 200, (path, response.status_code)
+        serialized = response.get_data(as_text=True)
+        assert marker not in serialized
+        assert 'goal_outcomes' not in serialized
+        assert 'responses' not in serialized
