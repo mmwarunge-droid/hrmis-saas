@@ -114,10 +114,19 @@ def assignments_query(tenant):
             query = query.filter(A.employee_snapshot['department_id'].as_string() == str(dept))
         if request.args.get('location'):
             query = query.filter(A.employee_snapshot['location'].as_string() == request.args['location'])
+    pending = {}
+    for stage in ('employee', 'manager'):
+        submitted = db.session.query(service.Response.id).filter(
+            service.Response.tenant_id == A.tenant_id, service.Response.assignment_id == A.id,
+            service.Response.round == A.round, service.Response.stage == stage,
+            service.Response.state == 'submitted').exists()
+        pending[stage] = and_(A.state.notin_(['completed', 'cancelled']), ~submitted)
     if request.args.get('overdue') == 'true':
-        query = query.filter(or_(and_(A.state.in_(['not_started', 'employee_in_progress']), C.employee_deadline < service.utcnow()), and_(A.state.in_(['awaiting_manager', 'manager_in_progress']), C.manager_deadline < service.utcnow())))
+        query = query.filter(or_(and_(pending['employee'], C.employee_deadline < service.utcnow()),
+                                 and_(pending['manager'], C.manager_deadline < service.utcnow())))
     if request.args.get('tasks') == 'true':
-        query = query.filter(or_(and_(A.subject_user_id == current_user.id, A.state.in_(['not_started', 'employee_in_progress'])), and_(A.reviewer_user_id == current_user.id, A.state.in_(['awaiting_manager', 'manager_in_progress']))))
+        query = query.filter(or_(and_(A.subject_user_id == current_user.id, pending['employee']),
+                                 and_(A.reviewer_user_id == current_user.id, pending['manager'])))
     return query
 
 

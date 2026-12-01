@@ -81,8 +81,6 @@ def test_required_answers_wrong_stage_and_stale_save(review):
     users, a, cycle, _ = activate(review)
     with pytest.raises(PerformanceError, match='required'):
         service.save_response(users['EMPLOYEE'], cycle.tenant_id, a.id, 'employee', dict(revision=1, answers={}), True)
-    with pytest.raises(PerformanceError, match='first'):
-        service.save_response(users['MANAGER'], cycle.tenant_id, a.id, 'manager', dict(revision=1, answers={'feedback':'x'}), True)
     with pytest.raises(PerformanceError, match='wrong response section'):
         service.save_response(users['EMPLOYEE'], cycle.tenant_id, a.id, 'employee', dict(revision=1, answers={'feedback':'x'}))
     service.save_response(users['EMPLOYEE'], cycle.tenant_id, a.id, 'employee', dict(revision=1, answers={'achievement':'x'}))
@@ -284,3 +282,39 @@ def test_employee_and_org_chart_apis_never_serialize_assessment_answers(review, 
         assert marker not in serialized
         assert 'goal_outcomes' not in serialized
         assert 'responses' not in serialized
+
+
+@pytest.mark.parametrize('first', ['employee', 'manager'])
+def test_independent_submissions_private_drafts_and_review_notifications(review, first):
+    users, a, cycle, _ = activate(review)
+    actors = {'employee': users['EMPLOYEE'], 'manager': users['MANAGER']}
+    answers = {'employee': {'achievement': 'Private self evidence'}, 'manager': {'feedback': 'Private manager evidence'}}
+    second = 'manager' if first == 'employee' else 'employee'
+    service.save_response(actors[first], cycle.tenant_id, a.id, first,
+                          dict(revision=a.revision, answers=answers[first]))
+    db.session.commit()
+    for actor in [actors[second], users['CLIENT_ADMIN'], users['HR_CONSULTANT']]:
+        assert service.detail(actor, cycle.tenant_id, a.id)['responses'] == []
+    service.save_response(actors[first], cycle.tenant_id, a.id, first,
+                          dict(revision=a.revision, answers=answers[first]), True)
+    db.session.commit()
+    assert a.state != 'completed'
+    assert Notification.query.filter_by(title='Assessment ready for HR review').count() == 0
+    assert service.detail(users['HR_CONSULTANT'], cycle.tenant_id, a.id)['responses'] == []
+    if first == 'manager':
+        assert service.detail(actors['employee'], cycle.tenant_id, a.id)['responses'] == []
+    assert service.detail(actors[second], cycle.tenant_id, a.id)['can_' + ('self' if second == 'employee' else 'review')]
+    service.save_response(actors[second], cycle.tenant_id, a.id, second,
+                          dict(revision=a.revision, answers=answers[second]), True)
+    db.session.commit()
+    assert a.state == 'completed'
+    for role in ['CLIENT_ADMIN', 'HR_CONSULTANT']:
+        detail = service.detail(users[role], cycle.tenant_id, a.id)
+        assert detail['ready_for_hr_review'] and len(detail['responses']) == 2
+        assert not detail['can_self'] and not detail['can_review']
+        assert Notification.query.filter_by(user_id=users[role].id, title='Assessment ready for HR review').count() == 1
+    count = Notification.query.count()
+    service.save_response(actors[second], cycle.tenant_id, a.id, second,
+                          dict(revision=1, answers=answers[second]), True)
+    db.session.commit()
+    assert Notification.query.count() == count

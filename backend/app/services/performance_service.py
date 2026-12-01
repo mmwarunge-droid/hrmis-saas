@@ -6,7 +6,7 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.models import (
-    AuditLog, Employee, Goal, Tenant, PerformanceTemplate as Template,
+    AuditLog, Employee, Goal, Tenant, User, PerformanceTemplate as Template,
     PerformanceTemplateVersion as Version, PerformanceReviewCycle as Cycle,
     PerformanceAssignment as Assignment, PerformanceResponse as Response,
     PerformanceGoalSnapshot as Snapshot, PerformanceNotificationDelivery as Delivery,
@@ -241,19 +241,64 @@ def cancel_pending(assignment, *, preserve_assignment_notice=False):
     pending.update({'state': 'cancelled'})
 
 
+def current_responses(assignment):
+    return {r.stage: r for r in Response.query.filter_by(
+        tenant_id=assignment.tenant_id, assignment_id=assignment.id, round=assignment.round)}
+
+
+def stage_pending(assignment, stage):
+    response = current_responses(assignment).get(stage)
+    return assignment.state not in {'completed', 'cancelled'} and (not response or response.state != 'submitted')
+
+
+def refresh_completion(assignment):
+    responses = current_responses(assignment)
+    submitted = {stage for stage, response in responses.items() if response.state == 'submitted'}
+    if submitted == {'employee', 'manager'}:
+        assignment.state = 'completed'
+    elif 'employee' in submitted:
+        assignment.state = 'manager_in_progress' if 'manager' in responses else 'awaiting_manager'
+    else:
+        # Retain legacy state values; stage-specific availability comes from responses.
+        assignment.state = 'employee_in_progress' if responses else 'not_started'
+
+
+def notify_reviewers(assignment, now):
+    # The assignment row lock serializes completion/retries; the delivery unique
+    # constraint additionally enforces one durable notification per recipient/round.
+    for user in User.query.filter_by(tenant_id=assignment.tenant_id, is_active=True, deleted_at=None):
+        if not (permitted(user, 'admin') or permitted(user, 'read_all')):
+            continue
+        key = f'{assignment.id}:{assignment.round}:ready_for_hr:{user.id}'
+        if Delivery.query.filter_by(tenant_id=assignment.tenant_id, event_key=key).first():
+            continue
+        notification = create_notification(tenant_id=assignment.tenant_id, user_id=user.id,
+            title='Assessment ready for HR review',
+            body='Both assessments have been submitted. Open the completed comparison.',
+            notification_type='performance', action_url=f'/performance?assignment={assignment.id}', email_delivery=False)
+        if notification is None:
+            raise PerformanceError('Unable to create review notification', 503)
+        db.session.flush()
+        db.session.add(Delivery(tenant_id=assignment.tenant_id, assignment_id=assignment.id,
+            event_key=key, recipient_id=user.id, stage='manager', due_at=now,
+            next_attempt_at=now, state='sent', attempts=1, notification_id=notification.id))
+
+
 def schedule_notifications(assignment, cycle):
-    stage = 'employee' if assignment.state in {'not_started', 'employee_in_progress', None} else 'manager'
     if assignment.state in {'completed', 'cancelled'}:
         return
-    deadline = cycle.employee_deadline if stage == 'employee' else cycle.manager_deadline
-    recipient = assignment.subject_user_id if stage == 'employee' else assignment.reviewer_user_id
-    offsets = cycle.reminder_offsets if cycle.reminders_enabled else []
-    for offset in offsets:
-        key = f'{assignment.id}:{assignment.round}:{stage}:{cycle.deadline_revision}:{assignment.reviewer_revision}:{offset}'
-        if not Delivery.query.filter_by(tenant_id=assignment.tenant_id, event_key=key).first():
-            due = max(cycle.opens_at, deadline - timedelta(days=offset))
-            db.session.add(Delivery(tenant_id=assignment.tenant_id, assignment_id=assignment.id, event_key=key,
-                recipient_id=recipient, stage=stage, due_at=due, next_attempt_at=due))
+    for stage in ('employee', 'manager'):
+        if not stage_pending(assignment, stage):
+            continue
+        deadline = cycle.employee_deadline if stage == 'employee' else cycle.manager_deadline
+        recipient = assignment.subject_user_id if stage == 'employee' else assignment.reviewer_user_id
+        offsets = cycle.reminder_offsets if cycle.reminders_enabled else []
+        for offset in offsets:
+            key = f'{assignment.id}:{assignment.round}:{stage}:{cycle.deadline_revision}:{assignment.reviewer_revision}:{offset}'
+            if not Delivery.query.filter_by(tenant_id=assignment.tenant_id, event_key=key).first():
+                due = max(cycle.opens_at, deadline - timedelta(days=offset))
+                db.session.add(Delivery(tenant_id=assignment.tenant_id, assignment_id=assignment.id, event_key=key,
+                    recipient_id=recipient, stage=stage, due_at=due, next_attempt_at=due))
 
 
 def notify(assignment, stage, event, now):
@@ -320,10 +365,6 @@ def save_response(actor, tenant, identifier, stage, payload, submit=False, now=N
     due = cycle.employee_deadline if stage == 'employee' else cycle.manager_deadline
     if cycle.late_policy == 'block' and now > due:
         raise PerformanceError('Submission deadline has passed', 409)
-    if stage == 'manager' and assignment.state not in {'awaiting_manager', 'manager_in_progress'}:
-        raise PerformanceError('Employee submission is required first', 409)
-    if stage == 'employee' and assignment.state not in {'not_started', 'employee_in_progress'}:
-        raise PerformanceError('Employee stage is closed', 409)
     revision(assignment, payload.get('revision'))
     if response is None:
         response = Response(tenant_id=tenant, assignment_id=assignment.id, round=assignment.round, stage=stage,
@@ -333,12 +374,15 @@ def save_response(actor, tenant, identifier, stage, payload, submit=False, now=N
     response.revision = (response.revision or 0) + 1
     response.state = 'submitted' if submit else 'draft'
     response.submitted_at = now if submit else None
-    assignment.state = ('awaiting_manager' if stage == 'employee' else 'completed') if submit else stage + '_in_progress'
+    db.session.flush()
+    refresh_completion(assignment)
     assignment.revision += 1
     if submit:
-        cancel_pending(assignment)
+        Delivery.query.filter_by(tenant_id=tenant, assignment_id=assignment.id, stage=stage, state='pending').update({'state': 'cancelled'})
         schedule_notifications(assignment, cycle)
         notify(assignment, 'manager' if stage == 'employee' else 'employee', stage + '_submitted', now)
+        if assignment.state == 'completed':
+            notify_reviewers(assignment, now)
         audit(actor, assignment, stage + '_submitted', round=assignment.round)
     db.session.flush()
     return assignment
@@ -361,8 +405,9 @@ def detail(actor, tenant, identifier):
     return dict(id=str(assignment.id), employee_id=str(assignment.employee_id), employee=assignment.employee_snapshot,
         reviewer_employee_id=str(assignment.reviewer_employee_id), state=assignment.state, round=assignment.round,
         revision=assignment.revision, cycle=cycle_data(cycle), questions=version.questions, responses=responses,
-        can_self=own and assignment.state in {'not_started', 'employee_in_progress'} and cycle.state == 'published' and (cycle.late_policy == 'allow' or utcnow() <= cycle.employee_deadline),
-        can_review=reviewer and assignment.state in {'awaiting_manager', 'manager_in_progress'} and cycle.state == 'published' and (cycle.late_policy == 'allow' or utcnow() <= cycle.manager_deadline),
+        ready_for_hr_review=assignment.state == 'completed',
+        can_self=own and stage_pending(assignment, 'employee') and cycle.state == 'published' and (cycle.late_policy == 'allow' or utcnow() <= cycle.employee_deadline),
+        can_review=reviewer and stage_pending(assignment, 'manager') and cycle.state == 'published' and (cycle.late_policy == 'allow' or utcnow() <= cycle.manager_deadline),
         overdue=assignment.state not in {'completed', 'cancelled'} and utcnow() > deadline,
         goals=[dict(id=str(g.id), **g.definition) for g in Snapshot.query.filter_by(tenant_id=tenant, assignment_id=assignment.id)],
         history=[dict(action=e.action, created_at=iso(e.created_at), metadata=e.metadata_json) for e in AuditLog.query.filter_by(tenant_id=tenant, entity_id=assignment.id).order_by(AuditLog.created_at).limit(100)])
@@ -395,7 +440,8 @@ def assignment_action(actor, tenant, identifier, action, payload):
         old_self = Response.query.filter_by(tenant_id=tenant, assignment_id=assignment.id, round=assignment.round, stage='employee', state='submitted').first()
         old_manager = Response.query.filter_by(tenant_id=tenant, assignment_id=assignment.id, round=assignment.round, stage='manager').first()
         if old_manager:
-            old_manager.state = 'superseded'
+            if old_manager.state != 'submitted':
+                old_manager.state = 'superseded'
             assignment.round += 1
             if old_self:
                 db.session.add(Response(tenant_id=tenant, assignment_id=assignment.id, round=assignment.round, stage='employee',
@@ -404,7 +450,8 @@ def assignment_action(actor, tenant, identifier, action, payload):
         assignment.reviewer_employee_id, assignment.reviewer_user_id = manager.id, manager.user_id
         assignment.delegated = delegated
         assignment.reviewer_revision += 1
-        assignment.state = 'awaiting_manager' if old_self else assignment.state
+        db.session.flush()
+        refresh_completion(assignment)
     else:
         raise PerformanceError('Unknown action', 404)
     assignment.revision += 1

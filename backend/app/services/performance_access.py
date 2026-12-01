@@ -58,13 +58,13 @@ def response_visible(user, assignment, response, cycle):
             else assigned_reviewer(user, assignment))
     completed_round = assignment.state == 'completed' and response.round == assignment.round
     if response.round < assignment.round:
-        completed_round = PerformanceResponse.query.filter_by(tenant_id=assignment.tenant_id, assignment_id=assignment.id, round=response.round, stage='manager', state='submitted').first() is not None
+        completed_round = PerformanceResponse.query.filter_by(tenant_id=assignment.tenant_id, assignment_id=assignment.id, round=response.round, stage='manager', state='submitted').count() == 1 and PerformanceResponse.query.filter_by(tenant_id=assignment.tenant_id, assignment_id=assignment.id, round=response.round, stage='employee', state='submitted').count() == 1
     if own_assignment(user, assignment):
         return response.stage == 'employee' or (
             completed_round and cycle.feedback_policy == 'completed')
     if assigned_reviewer(user, assignment):
         return (response.stage == 'employee' and response.round == assignment.round) or response.actor_user_id == user.id
-    return completed_round and permitted(user, 'read_all')
+    return completed_round and (permitted(user, 'read_all') or permitted(user, 'admin'))
 
 
 def responses_for(user, assignment, cycle):
