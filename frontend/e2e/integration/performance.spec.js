@@ -74,6 +74,18 @@ test('real Flask/PostgreSQL administrator, employee, manager and HR review with 
   await admin.page.getByRole('button', { name: 'Save cycle draft', exact: true }).click();
   await admin.page.getByRole('button', { name: 'Preview cycle', exact: true }).click();
   await admin.page.getByRole('button', { name: 'Publish cycle', exact: true }).click();
+  const manager = await login(browser, 'manager');
+  const assigned = (await (await api(manager.context, '/performance/assignments?tasks=true')).json()).data.items.find((a) => a.name === cycleName);
+  expect(assigned).toBeTruthy();
+  await manager.page.goto(`/performance?assignment=${assigned.id}`);
+  await manager.page.getByLabel('Manager feedback (required)').fill('Reviewed and confirmed synthetic results.');
+  await manager.page.getByRole('button', { name: 'Save & Finish Later' }).click();
+  await expect(manager.page.getByText('Assessment saved.', { exact: true })).toBeVisible();
+  const privateView = (await (await api(admin.context, `/performance/assignments/${assigned.id}`)).json()).data;
+  expect(privateView.responses).toEqual([]);
+  await manager.page.getByRole('button', { name: 'Submit Assessment', exact: true }).click();
+  await manager.page.getByRole('button', { name: 'Confirm Submission' }).click();
+  await expect(manager.page.getByLabel('Manager feedback (required)')).toHaveCount(0);
   const employee = await login(browser, 'employee');
   await employee.page.goto('/tasks');
   await employee.page.getByRole('link', { name: new RegExp(cycleName) }).click();
@@ -99,14 +111,7 @@ test('real Flask/PostgreSQL administrator, employee, manager and HR review with 
   expect(axe.violations.filter((v) => ['serious', 'critical'].includes(v.impact))).toEqual([]);
   await employee.page.getByRole('button', { name: 'Submit Assessment', exact: true }).click();
   await employee.page.getByRole('button', { name: 'Confirm Submission' }).click();
-  await expect(employee.page.getByRole('status').filter({ hasText: /awaiting manager/ })).toBeVisible();
-  const manager = await login(browser, 'manager');
-  await manager.page.goto(`/performance?assignment=${assignment.id}`);
-  await expect(manager.page.getByText('Delivered the synthetic performance project.', { exact: true })).toBeVisible();
-  await manager.page.getByLabel('Manager feedback (required)').fill('Reviewed and confirmed synthetic results.');
-  await manager.page.getByRole('button', { name: 'Submit Assessment', exact: true }).click();
-  await manager.page.getByRole('button', { name: 'Confirm Submission' }).click();
-  await expect(manager.page.getByRole('status').filter({ hasText: /completed/ })).toBeVisible();
+  await expect(employee.page.getByRole('status').filter({ hasText: /completed/ })).toBeVisible();
   const hr = await login(browser, 'hr');
   await hr.page.goto(`/performance?assignment=${assignment.id}`);
   await expect(hr.page.getByText('Reviewed and confirmed synthetic results.', { exact: true })).toBeVisible();
@@ -114,7 +119,33 @@ test('real Flask/PostgreSQL administrator, employee, manager and HR review with 
   await settledGeometry(hr.page);
   const desktopAxe = await new AxeBuilder({ page: hr.page }).analyze();
   expect(desktopAxe.violations.filter((v) => ['serious', 'critical'].includes(v.impact))).toEqual([]);
-  await hr.page.screenshot({ path: '/tmp/hrmis-performance-desktop.png', fullPage: true });
+  const comparison = hr.page.getByRole('region', { name: 'Completed assessment comparison' });
+  await expect(comparison.getByRole('heading', { name: 'Ready for HR Review' })).toBeVisible();
+  const questionRow = comparison.locator('[data-comparison-row="question"]').first();
+  await expect(questionRow).toBeVisible();
+  const selfCell = questionRow.locator(':scope > div').nth(0);
+  const managerCell = questionRow.locator(':scope > div').nth(1);
+  await expect(selfCell).toBeVisible();
+  await expect(managerCell).toBeVisible();
+  for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+    await hr.page.setViewportSize({ width, height: 1000 });
+    const geometry = await settledGeometry(hr.page);
+    expect(geometry.scroll).toBeLessThanOrEqual(width + 1);
+    const left = await selfCell.boundingBox();
+    const right = await managerCell.boundingBox();
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    if (width >= 768) {
+      expect(Math.abs(left.y - right.y)).toBeLessThan(1);
+      expect(right.x).toBeGreaterThan(left.x);
+    } else {
+      expect(right.y).toBeGreaterThanOrEqual(left.y + left.height - 1);
+    }
+  }
+  await hr.page.setViewportSize({ width: 1440, height: 1000 });
+  await hr.page.screenshot({ path: '/tmp/assessment-ux-local/comparison-desktop.png', fullPage: true });
+  await hr.page.setViewportSize({ width: 390, height: 1000 });
+  await hr.page.screenshot({ path: '/tmp/assessment-ux-local/comparison-mobile.png', fullPage: true });
   for (const endpoint of ['/employees', `/employees/${fixture.employees.employee}`, '/employees/org-chart', '/employees/org-chart?format=flat']) {
     const response = await api(admin.context, endpoint);
     expect(response.status()).toBe(200);

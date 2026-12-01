@@ -27,7 +27,7 @@ def dispatch_performance_reminders(*, now=None, limit=100):
                 db.session.rollback()
                 continue
             user = valid_account(tenant, delivery.recipient_id)
-            stage_open = assignment.state in (['not_started', 'employee_in_progress'] if delivery.stage == 'employee' else ['awaiting_manager', 'manager_in_progress'])
+            stage_open = service.stage_pending(assignment, delivery.stage)
             authorized = user and (own_assignment(user, assignment) if delivery.stage == 'employee' else assigned_reviewer(user, assignment))
             deadline = cycle.employee_deadline if delivery.stage == 'employee' else cycle.manager_deadline
             assignment_notice = delivery.event_key.endswith(':assigned')
